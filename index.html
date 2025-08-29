@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Virtual Pace Clock — v9_classic4</title>
+<style>
+  :root{--bg:#0b0f14;--panel:#111822;--ink:#eaf2fb;--muted:#9fb2c6;--accent:#22c55e;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial}
+  .wrap{max-width:1200px;margin:22px auto;padding:0 14px}
+  .grid{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
+  .panel{background:#111822;border-radius:14px;padding:16px;box-shadow:0 0 0 1px rgba(255,255,255,.05) inset}
+  .digits{font-weight:800;letter-spacing:2px;font-variant-numeric:tabular-nums;font-size:114px;text-align:center;margin:12px 0 6px; transition:font-size .15s ease}
+  .hud{display:flex;justify-content:space-between;color:var(--muted);font-size:14px;margin-top:4px;min-height:22px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .col{display:flex;flex-direction:column;gap:6px}
+  .btn{background:#0b3342;border:1px solid #135a72;color:#e8fbff;border-radius:12px;padding:10px 12px;cursor:pointer}
+  .btn:active{transform:scale(.98)}
+  input, select{background:#0b1520;color:var(--ink);border:1px solid #1d2b38;border-radius:12px;padding:10px}
+  textarea{background:#0b1520;color:var(--ink);border:1px solid #1d2b38;border-radius:12px;padding:10px;font:14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
+  .badge{display:inline-block;padding:5px 9px;border-radius:999px;background:#0b3342;border:1px solid #135a72;color:#cfe9ff;font-size:12px}
+  .toast{position:fixed;left:14px;bottom:14px;background:#10202c;color:#cfe9ff;border:1px solid #1e3a4a;padding:10px 12px;border-radius:10px;opacity:.96;max-width:80%}
+  .slot{display:flex;align-items:center;gap:6px}
+  .slot input{width:120px}
+  .slot .label{min-width:1.5rem;text-align:center;background:#0b3342;border:1px solid #135a72;padding:8px 10px;border-radius:10px}
+  dialog{border:none;border-radius:12px;padding:0;max-width:720px;width:92vw}
+  .dlg{background:#0d141c;color:var(--ink);padding:14px;border-radius:12px}
+  .dlg h3{margin:0 0 8px}
+  .help{color:#9fb2c6;font-size:13px}
+  hr{border:none;border-top:1px solid #1b2a36;margin:14px 0}
+  /* Full screen */
+  body.full .grid{grid-template-columns:1fr}
+  body.full .panel.right{display:none}
+  body.full .digits{font-size:clamp(120px, 24vw, 520px)}
+  @media (max-width: 800px){
+    body.full .digits{font-size:clamp(100px, 30vw, 360px)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="grid">
+    <div class="panel left">
+      <div class="row" style="justify-content:space-between">
+        <div class="badge" id="status">Ready</div>
+        <div class="row">
+          <button class="btn" id="bigDigits">Big Digits</button>
+          <label class="row" style="gap:6px"><input type="checkbox" id="speech" checked/> Speech</label>
+        </div>
+      </div>
+      <div class="digits" id="digits">00:00.0</div>
+      <div class="hud"><div id="hudL">—</div><div id="hudR">—</div></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="btnStartClock">Start Clock</button>
+        <button class="btn" id="btnPause">Pause/Resume</button>
+        <button class="btn" id="btnReset">Reset</button>
+        <div class="row">
+          <label>Multi‑beeps</label><input id="multiBeeps" value="0,4,9,14" style="width:160px"/>
+          <span class="help" id="flightsHint">Flights: 4</span>
+        </div>
+        <div class="row">
+          <label>Tones</label>
+          <select id="toneFamily">
+            <option value="A">A</option><option value="B">B</option>
+            <option value="C" selected>C</option><option value="D">D</option><option value="E">E</option>
+          </select>
+        </div>
+        <button class="btn" id="btnEnable">Enable Sound</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="btnStartTimeline">Start Workout Timeline</button>
+        <button class="btn" id="btnStopTimeline">Stop</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div id="progressText" class="help">—</div>
+      </div>
+    </div>
+
+    <div class="panel right">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <button class="btn" id="btnSegment">+ Segment Writer…</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btnCopyCode">Copy Single Workout Code</button>
+          <button class="btn" id="btnPasteCode">Paste Single Code</button>
+        </div>
+      </div>
+
+      <div class="col" style="margin-top:8px">
+        <label>Workout Name</label>
+        <input id="workoutName" placeholder="e.g., W2D1"/>
+      </div>
+
+      <div class="col" style="margin-top:8px">
+        <label>Workout Writer (editable)</label>
+        <textarea id="writer" rows="12" placeholder="Example:\nstart 2:00\n### Warm Up (Rounds: 1)\n4 x 25 on :12 Free\nrest :30"></textarea>
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="btnApply">Apply Edits</button>
+        <button class="btn" id="btnClearWriter">Clear Writer</button>
+      </div>
+
+      <hr>
+
+      <div class="row" style="flex-wrap:wrap">
+        <div class="slot" data-k="A"><div class="label">A</div><input id="slotA_name" placeholder="Name"/><span class="help" id="slotA_saved">—</span><button class="btn" id="slotA_save">Save</button><button class="btn" id="slotA_load">Load</button><button class="btn" id="slotA_clear">Clear</button></div>
+        <div class="slot" data-k="B"><div class="label">B</div><input id="slotB_name" placeholder="Name"/><span class="help" id="slotB_saved">—</span><button class="btn" id="slotB_save">Save</button><button class="btn" id="slotB_load">Load</button><button class="btn" id="slotB_clear">Clear</button></div>
+        <div class="slot" data-k="C"><div class="label">C</div><input id="slotC_name" placeholder="Name"/><span class="help" id="slotC_saved">—</span><button class="btn" id="slotC_save">Save</button><button class="btn" id="slotC_load">Load</button><button class="btn" id="slotC_clear">Clear</button></div>
+        <div class="slot" data-k="D"><div class="label">D</div><input id="slotD_name" placeholder="Name"/><span class="help" id="slotD_saved">—</span><button class="btn" id="slotD_save">Save</button><button class="btn" id="slotD_load">Load</button><button class="btn" id="slotD_clear">Clear</button></div>
+        <div class="slot" data-k="E"><div class="label">E</div><input id="slotE_name" placeholder="Name"/><span class="help" id="slotE_saved">—</span><button class="btn" id="slotE_save">Save</button><button class="btn" id="slotE_load">Load</button><button class="btn" id="slotE_clear">Clear</button></div>
+        <div class="slot" data-k="F"><div class="label">F</div><input id="slotF_name" placeholder="Name"/><span class="help" id="slotF_saved">—</span><button class="btn" id="slotF_save">Save</button><button class="btn" id="slotF_load">Load</button><button class="btn" id="slotF_clear">Clear</button></div>
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="btnCopyPack">Copy Multi Pack</button>
+        <button class="btn" id="btnPastePack">Paste Multi Pack</button>
+        <button class="btn" id="btnAdvanced">Advanced…</button>
+      </div>
+      <div id="advancedRow" class="row" style="display:none;margin-top:6px">
+        <button class="btn" id="btnExportJSON">Export JSON</button>
+        <input type="file" id="fileImportJSON" accept="application/json" style="display:none"/>
+        <button class="btn" id="btnImportJSON">Import JSON</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Segment Writer dialog -->
+<dialog id="dlgSeg">
+  <div class="dlg">
+    <h3>Segment Writer</h3>
+    <div class="row">
+      <div class="col" style="flex:1">
+        <label>Segment Name</label>
+        <input id="segName" placeholder="e.g., Warm Up"/>
+      </div>
+      <div class="col" style="width:160px">
+        <label>Rounds (optional)</label>
+        <input id="segRounds" placeholder="1"/>
+      </div>
+    </div>
+    <div class="col" style="margin-top:8px">
+      <label>Sets (multi-line)</label>
+      <textarea id="segText" rows="8" placeholder="Examples:\n4 x 25 on :12 Free\n6 x 50 on 1:00 Drill/Swim\nrest :30"></textarea>
+      <div class="help">Understands <code>N x DIST on TIME [label]</code>, <code>rest/break TIME</code>, and <code>start TIME</code>.</div>
+    </div>
+    <div class="row" style="margin-top:10px;justify-content:flex-end">
+      <button class="btn" id="segCancel">Cancel</button>
+      <button class="btn" id="segAdd">Add to Workout</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+const el = {
+  status: $('#status'), digits: $('#digits'), hudL: $('#hudL'), hudR: $('#hudR'),
+  bigBtn: $('#bigDigits'), speech: $('#speech'),
+  start: $('#btnStartClock'), pause: $('#btnPause'), reset: $('#btnReset'),
+  startTL: $('#btnStartTimeline'), stopTL: $('#btnStopTimeline'),
+  multi: $('#multiBeeps'), flightsHint: $('#flightsHint'),
+  tone: $('#toneFamily'), enable: $('#btnEnable'),
+  writer: $('#writer'), wname: $('#workoutName'),
+  apply: $('#btnApply'), clearWriter: $('#btnClearWriter'),
+  segBtn: $('#btnSegment'), dlg: $('#dlgSeg'), segName: $('#segName'), segRounds: $('#segRounds'), segText: $('#segText'),
+  segCancel: $('#segCancel'), segAdd: $('#segAdd'),
+  progress: $('#progressText'),
+  // slots
+  slots: {
+    A:{ name:$('#slotA_name'), save:$('#slotA_save'), load:$('#slotA_load'), clear:$('#slotA_clear'), saved:$('#slotA_saved') },
+    B:{ name:$('#slotB_name'), save:$('#slotB_save'), load:$('#slotB_load'), clear:$('#slotB_clear'), saved:$('#slotB_saved') },
+    C:{ name:$('#slotC_name'), save:$('#slotC_save'), load:$('#slotC_load'), clear:$('#slotC_clear'), saved:$('#slotC_saved') },
+    D:{ name:$('#slotD_name'), save:$('#slotD_save'), load:$('#slotD_load'), clear:$('#slotD_clear'), saved:$('#slotD_saved') },
+    E:{ name:$('#slotE_name'), save:$('#slotE_save'), load:$('#slotE_load'), clear:$('#slotE_clear'), saved:$('#slotE_saved') },
+    F:{ name:$('#slotF_name'), save:$('#slotF_save'), load:$('#slotF_load'), clear:$('#slotF_clear'), saved:$('#slotF_saved') },
+  },
+  copyCode: $('#btnCopyCode'), pasteCode: $('#btnPasteCode'),
+  copyPack: $('#btnCopyPack'), pastePack: $('#btnPastePack'),
+  adv: $('#advancedRow'), advBtn: $('#btnAdvanced'),
+  exJSON: $('#btnExportJSON'), imJSON: $('#btnImportJSON'), fileJSON: $('#fileImportJSON')
+};
+
+function toast(m){ const t=document.createElement('div'); t.className='toast'; t.textContent=m; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+window.addEventListener('error', (e)=>{ try{ toast('Error: '+e.message); }catch(_){}});
+
+/* Big Digits fullscreen toggle */
+async function enterFull(){ document.body.classList.add('full'); if(document.documentElement.requestFullscreen){ try{ await document.documentElement.requestFullscreen(); }catch(_){}} }
+async function exitFull(){ document.body.classList.remove('full'); if(document.fullscreenElement){ try{ await document.exitFullscreen(); }catch(_){}} }
+let bigOn=false; el.bigBtn && el.bigBtn.addEventListener('click', ()=>{ bigOn=!bigOn; if(bigOn) enterFull(); else exitFull(); }); document.addEventListener('keydown',(e)=>{ if(e.key==='Escape'&&bigOn){ bigOn=false; exitFull(); }});
+
+/* Audio / Speech */
+let ac=null; function ensureAudio(){ if(!ac){ ac=new (window.AudioContext||window.webkitAudioContext)(); } return ac; }
+el.enable && el.enable.addEventListener('click', ()=>{ try{ ensureAudio(); toast('Sound ready'); }catch(_){}});
+function speak(t){ try{ if(!el.speech.checked) return; speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); }catch(_){ } }
+
+/* Voice lead (to align "30/10/5" closer to exact marks) */
+const VOICE_LEAD_30 = 1500; // ms earlier than the mark
+const VOICE_LEAD_10 = 900;
+const VOICE_LEAD_5  = 700;
+
+/* Beeps — consistent tone per workout family */
+const toneBanks={ A:{base:660, harm:990}, B:{base:770, harm:1155}, C:{base:880, harm:1320}, D:{base:990, harm:1485}, E:{base:1040, harm:1560} };
+function startBeep(ms=1200){
+  try{ ensureAudio(); const fam=el.tone.value||'C'; const bank=toneBanks[fam]||toneBanks.C;
+    const osc=ac.createOscillator(), harm=ac.createOscillator(), g=ac.createGain();
+    osc.type='sine'; harm.type='sine'; osc.frequency.value=bank.base; harm.frequency.value=bank.harm;
+    g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.linearRampToValueAtTime(0.25, ac.currentTime+0.02); g.gain.linearRampToValueAtTime(0.0001, ac.currentTime+ms/1000);
+    osc.connect(g); harm.connect(g); g.connect(ac.destination); osc.start(); harm.start();
+    const stopAt = ac.currentTime + ms/1000 + 0.03; osc.stop(stopAt); harm.stop(stopAt);
+  }catch(_){}
+}
+
+/* Clock core */
+let running=false, startAt=0, elapsed=0, rafIdClock=null, rafIdTL=null;
+function fmt(ms){ ms=Math.max(0,Math.floor(ms)); const d=Math.floor(ms/100); const cs=d%10; const s=Math.floor(d/10)%60; const m=Math.floor(d/600); return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+cs; }
+function render(){ el.digits.textContent=fmt(elapsed); }
+function _tick(now){ if(!running) return; elapsed=now-startAt; render(); rafIdClock=requestAnimationFrame(_tick); }
+let speakTimers=[], cueTimers=[];
+function clearTimers(){ speakTimers.forEach(clearTimeout); speakTimers=[]; cueTimers.forEach(clearTimeout); cueTimers=[]; }
+function HARD_RESET(){ running=false; cancelAnimationFrame(rafIdClock); cancelAnimationFrame(rafIdTL); clearTimers(); elapsed=0; render(); el.status.textContent='Ready'; el.hudL.textContent='—'; el.hudR.textContent='—'; el.progress.textContent='—'; }
+el.start && el.start.addEventListener('click', ()=>{ HARD_RESET(); startAt=performance.now(); running=true; el.status.textContent='Clock running'; rafIdClock=requestAnimationFrame(_tick); });
+el.pause && el.pause.addEventListener('click', ()=>{ if(!running){ startAt=performance.now()-elapsed; running=true; el.status.textContent='Clock running'; rafIdClock=requestAnimationFrame(_tick);} else { running=false; cancelAnimationFrame(rafIdClock); el.status.textContent='Paused'; } });
+el.reset && el.reset.addEventListener('click', HARD_RESET);
+
+/* Parser */
+function msFromTime(s){ s=(s||'').toString().trim(); if(!s) return 0; if(/^\d+$/.test(s)) return parseInt(s,10)*1000; let m=s.match(/^:\s*(\d{1,2})$/); if(m) return parseInt(m[1],10)*1000; m=s.match(/^(\d+)\s*:\s*(\d{1,2})$/); if(m) return (parseInt(m[1],10)*60+parseInt(m[2],10))*1000; return 0; }
+function parseWriter(text){ text=(text||'').replace(/\r\n?/g,'\n').trim(); const lines=text.split('\n'); const segs=[]; let cur=null;
+  for(const raw of lines){ const line=raw.trim(); if(!line) continue; const hd=line.match(/^#{3,}\s*(.+)$/); if(hd){ if(cur) segs.push(cur); const title=hd[1].trim(); const m=title.match(/\(Rounds:\s*(\d+)\)/i);
+    cur={ name:title.replace(/\(Rounds:.*?\)/i,'').trim()||'Segment', rounds:m?parseInt(m[1],10):1, setsText:'', parsed:[] }; continue; }
+    if(!cur) cur={ name:'Segment', rounds:1, setsText:'', parsed:[] }; cur.setsText += (cur.setsText? '\n':'') + line; }
+  if(cur) segs.push(cur);
+  for(const seg of segs){ const out=[]; for(const rawLine of seg.setsText.split(/\n+/)){ const raw=rawLine.trim(); if(!raw) continue; let m;
+      m=raw.match(/^start\b\s*(?:in\s*)?([:\d]+)/i); if(m){ const ms=msFromTime(m[1]); if(ms>0) out.push({kind:'preroll', reps:1, intervalMs:ms, raw, label:''}); continue; }
+      m=raw.match(/^(?:rest|break)\b\s*(?:on\s*)?([:\d]+)/i); if(m){ const ms=msFromTime(m[1]); if(ms>0) out.push({kind:'rest', reps:1, intervalMs:ms, raw, label:'rest'}); continue; }
+      m=raw.match(/^(\d+)\s*[xX]\s*([^]+?)\s+on\s+([:\d]+)/i); if(m){ const reps=parseInt(m[1],10); const label=m[2].trim(); const ms=msFromTime(m[3]); if(reps>0&&ms>0) out.push({kind:'reps', reps, intervalMs:ms, raw, label}); continue; }
+      m=raw.match(/^([^]+?)\s+on\s+([:\d]+)/i); if(m){ const label=m[1].trim(); const ms=msFromTime(m[2]); if(ms>0) out.push({kind:'timed', reps:1, intervalMs:ms, raw, label}); continue; }
+  } seg.parsed=out; } return segs; }
+
+/* Flights hint */
+function parseOffsets(str){ return (str||'').split(',').map(s=>Number(s.trim())).filter(v=>!Number.isNaN(v)&&v>=0).sort((a,b)=>a-b); }
+function refreshFlights(){ const offs=parseOffsets(el.multi.value||''); el.flightsHint.textContent = `Flights: ${offs.length||0}`; }
+el.multi.addEventListener('input', refreshFlights); refreshFlights();
+
+/* Timeline */
+let timeline=[], idx=0;
+function buildTimeline(model){
+  const tl=[];
+  for(const seg of model){
+    const rounds=Math.max(1, seg.rounds||1);
+    for(let r=1;r<=rounds;r++){
+      for(const p of seg.parsed){
+        if(p.kind==='preroll'){ tl.push({type:'preroll', ms:p.intervalMs, raw:p.raw, rep:1, reps:1, round:r, rounds}); }
+        else if(p.kind==='rest'){ tl.push({type:'rest', ms:p.intervalMs, raw:p.raw, rep:1, reps:1, round:r, rounds}); }
+        else if(p.kind==='reps'){ for(let i=1;i<=p.reps;i++){ tl.push({type:'sendoff', ms:p.intervalMs, raw:p.raw, label:p.label, rep:i, reps:p.reps, round:r, rounds}); } }
+        else if(p.kind==='timed'){ tl.push({type:'segment', ms:p.intervalMs, raw:p.raw, rep:1, reps:1, round:r, rounds}); }
+      }
+    }
+  } return tl;
+}
+function updateHUD(n){ el.hudL.textContent=(n.type==='preroll'?'Start — ':'')+(n.label||n.raw||''); el.hudR.textContent=(n.type==='sendoff'?'Rep':'Block')+' '+n.rep+'/'+n.reps+' · Round '+n.round+'/'+n.rounds; }
+function updateProgress(){ el.progress.textContent=`Step ${idx+1}/${timeline.length}`; }
+
+function startTimeline(){
+  let model; try{ model=parseWriter(el.writer.value); }catch(err){ toast('Parse error'); return; }
+  timeline=buildTimeline(model); idx=0;
+  if(!timeline.length){ toast('Nothing to run'); return; }
+  HARD_RESET(); el.status.textContent='Workout running'; step();
+}
+
+function step(){
+  if(idx>=timeline.length){ el.status.textContent='Workout complete'; toast('Workout complete'); running=false; return; }
+  const n=timeline[idx]; updateHUD(n); updateProgress();
+  clearTimers(); const offs=parseOffsets(el.multi.value||'');
+  if(n.type==='preroll'){ if(n.ms>=30000) speakTimers.push(setTimeout(()=>speak('Starting in 30 seconds'), Math.max(0, n.ms-30000-VOICE_LEAD_30)));
+    if(n.ms>=10000) speakTimers.push(setTimeout(()=>speak('Starting in 10 seconds'), Math.max(0, n.ms-10000-VOICE_LEAD_10)));
+    if(n.ms>=5000)  speakTimers.push(setTimeout(()=>speak('Starting in 5 seconds'),  Math.max(0, n.ms-5000-VOICE_LEAD_5)));
+  } else if(n.type==='rest'){
+    speak('Rest');
+  } else if(n.type==='sendoff'){
+    if(n.ms>=1000) speakTimers.push(setTimeout(()=>speak('Ready'), n.ms-1000));
+    cueTimers.push(setTimeout(()=>startBeep(1200), Math.max(0, n.ms-0)));
+    offs.forEach(sec=>{ const t=sec*1000; if(t<n.ms){ if(t>=1000) speakTimers.push(setTimeout(()=>speak('Ready'), t-1000)); cueTimers.push(setTimeout(()=>startBeep(1200), t)); } });
+  }
+  const t0=performance.now(); running=true;
+  function loop(now){ const e=now-t0; el.digits.textContent=(n.type==='preroll')?fmt(n.ms-e):fmt(e);
+    if(e>=n.ms-5){ running=false; cancelAnimationFrame(rafIdTL); el.digits.textContent=fmt(0); idx++; step(); }
+    else{ rafIdTL=requestAnimationFrame(loop); } }
+  rafIdTL=requestAnimationFrame(loop);
+}
+el.startTL && el.startTL.addEventListener('click', startTimeline);
+el.stopTL && el.stopTL.addEventListener('click', ()=>{ running=false; cancelAnimationFrame(rafIdTL); clearTimers(); el.status.textContent='Stopped'; });
+
+/* Segment Writer popup */
+el.segBtn && el.segBtn.addEventListener('click', ()=>{ el.dlg.showModal(); el.segName.value=''; el.segRounds.value=''; el.segText.value=''; });
+el.segCancel && el.segCancel.addEventListener('click', ()=>{ el.dlg.close(); });
+el.segAdd && el.segAdd.addEventListener('click', ()=>{
+  const nm=(el.segName.value||'Segment').trim(); const r=Math.max(1, parseInt(el.segRounds.value,10)||1); const txt=(el.segText.value||'').trim();
+  if(!txt){ toast('Enter sets'); return; }
+  const blk=`### ${nm} (Rounds: ${r})\n`+txt; const cur=el.writer.value.trim(); el.writer.value = cur ? (cur+'\n'+blk) : blk; el.dlg.close(); toast('Segment added');
+});
+
+/* Apply/Clear writer */
+el.apply && el.apply.addEventListener('click', ()=>{ try{ parseWriter(el.writer.value); toast('Applied'); }catch(_){ toast('Parse error'); } });
+el.clearWriter && el.clearWriter.addEventListener('click', ()=>{ el.writer.value=''; toast('Writer cleared'); });
+
+/* Slots A–F (localStorage) */
+const LS_KEY='vpc_slots_v9classic4';
+function loadSlotsState(){ try{ return JSON.parse(localStorage.getItem(LS_KEY)||'{}'); }catch(_){ return {}; } }
+function saveSlotsState(obj){ try{ localStorage.setItem(LS_KEY, JSON.stringify(obj)); }catch(_){ } }
+function getCurrentModel(){ return { workoutName:(el.wname.value||'').trim(), workout:parseWriter(el.writer.value), toneSet:el.tone.value, multiBeeps:(el.multi.value||'').trim() }; }
+function setFromModel(model){ try{ el.wname.value=model.workoutName||''; el.writer.value=(model.workout||[]).map(seg=>`### ${seg.name} (Rounds: ${seg.rounds||1})\n${seg.setsText || (seg.parsed||[]).map(p=>p.raw).join('\n') || ''}`).join('\\n'); el.tone.value=model.toneSet||'C'; el.multi.value=model.multiBeeps||''; refreshFlights(); }catch(_){ } }
+function setSavedName(k, name){ if(el.slots[k]?.saved){ el.slots[k].saved.textContent = name ? `Saved: ${name}` : '—'; } }
+
+const slots=loadSlotsState();
+for(const k of Object.keys(el.slots)){
+  const row=el.slots[k];
+  if(slots[k]?.name){ row.name.value=slots[k].name; setSavedName(k, slots[k].name); }
+  row.save && row.save.addEventListener('click', ()=>{
+    const model=getCurrentModel();
+    if(!row.name.value.trim() && model.workoutName){ row.name.value=model.workoutName; }
+    slots[k]={ name: row.name.value.trim()||('Slot '+k), model };
+    saveSlotsState(slots); setSavedName(k, slots[k].name); toast(`Saved to ${k} (${slots[k].name})`);
+  });
+  row.load && row.load.addEventListener('click', ()=>{
+    if(!slots[k]?.model){ toast('Empty slot'); return; }
+    setFromModel(slots[k].model); row.name.value = slots[k].name||row.name.value; setSavedName(k, slots[k].name); toast(`Loaded ${k} (${slots[k].name||'Unnamed'})`);
+  });
+  row.clear && row.clear.addEventListener('click', ()=>{ delete slots[k]; saveSlotsState(slots); row.name.value=''; setSavedName(k,''); toast(`Cleared ${k}`); });
+}
+
+/* Codes — Single workout */
+function encodeCode(obj){ try{ return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))); }catch(_){ return ''; } }
+function decodeCode(str){ try{ return JSON.parse(decodeURIComponent(escape(atob(str.trim())))); }catch(_){ return null; } }
+el.copyCode && el.copyCode.addEventListener('click', async ()=>{ const code=encodeCode(getCurrentModel()); try{ await navigator.clipboard.writeText(code); toast('Copied code'); }catch(_){ toast(code); } });
+el.pasteCode && el.pasteCode.addEventListener('click', async ()=>{ let code=prompt('Paste workout code:'); if(!code) return; const obj=decodeCode(code); if(!obj){ toast('Invalid code'); return; } setFromModel(obj); toast('Loaded from code'); });
+
+/* Codes — Multi pack (A–F) */
+el.copyPack && el.copyPack.addEventListener('click', async ()=>{ const pack={}; for(const k of Object.keys(el.slots)){ if(slots[k]?.model) pack[k]=slots[k]; } const code=encodeCode({pack}); try{ await navigator.clipboard.writeText(code); toast('Copied multi pack'); }catch(_){ toast(code); } });
+el.pastePack && el.pastePack.addEventListener('click', async ()=>{ let code=prompt('Paste multi pack code:'); if(!code) return; const obj=decodeCode(code); if(!obj?.pack){ toast('Invalid pack'); return; } for(const k of Object.keys(obj.pack)){ slots[k]=obj.pack[k]; if(el.slots[k]){ el.slots[k].name.value=slots[k]?.name||''; setSavedName(k, slots[k]?.name||''); } } saveSlotsState(slots); toast('Pack loaded'); });
+
+/* JSON import/export (Advanced) */
+el.advBtn && el.advBtn.addEventListener('click', ()=>{ const vis=el.adv.style.display!=='none'; el.adv.style.display=vis?'none':'flex'; el.advBtn.textContent=vis?'Advanced…':'Hide Advanced'; });
+el.exJSON && el.exJSON.addEventListener('click', ()=>{ const blob=new Blob([JSON.stringify(getCurrentModel(),null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=(el.wname.value||'workout')+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),2000); });
+el.imJSON && el.imJSON.addEventListener('click', ()=>{ el.fileJSON.click(); });
+el.fileJSON && el.fileJSON.addEventListener('change', (e)=>{ const f=e.target.files[0]; if(!f) return; const fr=new FileReader(); fr.onload=()=>{ try{ const obj=JSON.parse(fr.result); setFromModel(obj); toast('Imported'); }catch(_){ toast('Invalid JSON'); } }; fr.readAsText(f); });
+</script>
+</body>
+</html>
